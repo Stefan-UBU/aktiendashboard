@@ -3,7 +3,7 @@
    Daten (universe.js, snapshot.js, data/<KÜRZEL>.json): network-first, offline aus dem Cache.
    Aktien-Dateien landen erst im Cache, wenn sie einmal geöffnet wurden.
    Google Fonts: stale-while-revalidate. */
-const VERSION = "v5";
+const VERSION = "v6";
 const SHELL = `breakout-shell-${VERSION}`;
 const DATA = "breakout-data";
 const RUNTIME = "breakout-runtime";

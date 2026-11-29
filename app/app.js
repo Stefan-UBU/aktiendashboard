@@ -785,12 +785,13 @@
   function net() { $("offline").hidden = navigator.onLine; }
   window.addEventListener("online", net); window.addEventListener("offline", net); net();
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    var hadController = !!navigator.serviceWorker.controller;   // nur nach einem Update neu laden, nicht beim Erstbesuch
     navigator.serviceWorker.register("sw.js").then(function (reg) {
       function ask(w) { toast("Neue Version verfügbar", "Aktualisieren", function () { w.postMessage("skipWaiting"); }); }
       if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting);
       reg.addEventListener("updatefound", function () { var w = reg.installing; w && w.addEventListener("statechange", function () { if (w.state === "installed" && navigator.serviceWorker.controller) ask(w); }); });
     }).catch(function () {});
     var reloaded = false;
-    navigator.serviceWorker.addEventListener("controllerchange", function () { if (!reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.addEventListener("controllerchange", function () { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
   }
 })();
