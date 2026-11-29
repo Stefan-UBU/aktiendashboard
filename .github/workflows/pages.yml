@@ -1,0 +1,55 @@
+name: Breakout-Check veröffentlichen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:                      # Uhrzeiten in UTC, werktags. GitHub startet geplante Läufe oft verspätet.
+    - cron: "7 13 * * 1-5"        # vor US-Börsenstart: Tages-Setups, News, Kongress
+    - cron: "52 13,14 * * 1-5"    # kurz nach 9:50 Uhr New York (Sommer-/Winterzeit): Ausbrüche aus der Morgen-Spanne
+    - cron: "22 15,16,18 * * 1-5" # im Handelsverlauf
+    - cron: "17 21 * * 1-5"       # nach Börsenschluss: neuer Backtest-Tag
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: pdftotext für Kongress-Meldungen
+        if: github.event_name != 'push'
+        run: sudo apt-get install -y --no-install-recommends poppler-utils
+
+      # Yahoo kann Rechenzentrums-IPs drosseln. Schlägt der Abruf fehl,
+      # werden die eingecheckten Daten (app/*.js) unverändert veröffentlicht.
+      - name: Daten neu berechnen
+        if: github.event_name != 'push'
+        continue-on-error: true
+        env:
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}   # Settings → Variables: "Name email@domain" (SEC-Pflicht)
+        run: |
+          cp app/data.js app/profiles.js app/snapshot.js /tmp/
+          python3 export_dashboard.py --refresh || cp /tmp/data.js /tmp/profiles.js /tmp/snapshot.js app/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: deployment
+        uses: actions/deploy-pages@v4

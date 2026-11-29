@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Breakout-Check</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Daytrading-Werkzeugkasten mit ehrlichem Backtest: Scanner, Börsenuhr, Order-Zettel mit Risiko-Prüfung, News und Kongress-Meldungen.">
+<meta name="theme-color" content="#f5f7fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181f" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Breakout-Check">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt springen</a>
+<header class="top">
+  <div class="wrap bar">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="36" height="36">
+      <div><strong>Breakout-Check</strong><small id="stand">Lade Daten …</small></div>
+    </div>
+    <span class="offline" id="offline" hidden>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 2l20 20M8.5 16.5a5 5 0 017 0M5 12.9a10 10 0 015.2-2.8M19 12.9a10 10 0 00-2.3-1.6M2 8.8a15 15 0 014.2-2.6M22 8.8A15 15 0 0011 5"/></svg>
+      Offline
+    </span>
+    <button class="btn" id="shareBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7M16 6l-4-4-4 4M12 2v14"/></svg>
+      Teilen
+    </button>
+    <button class="btn primary" id="installBtn" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+      App installieren
+    </button>
+  </div>
+</header>
+<nav class="top-tabs" aria-label="Bereiche"><div class="wrap"><div class="tabs" data-tabs></div></div></nav>
+<nav class="bottom-tabs" aria-label="Bereiche"><div class="tabs" data-tabs></div></nav>
+
+<div class="wrap">
+  <section class="mystocks" aria-labelledby="my-h">
+    <span class="label" id="my-h">Meine Aktien <b id="pickCount" class="muted small"></b></span>
+    <div class="picked" id="picked"></div>
+    <button class="btn primary" id="pickBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6"/></svg>
+      Aktien auswählen
+    </button>
+  </section>
+
+  <main id="inhalt" tabindex="-1">
+    <!-- HEUTE -->
+    <section class="view" id="v-heute" aria-labelledby="h-heute">
+      <div class="view-head">
+        <h1 id="h-heute">Heute an der Börse</h1>
+        <p class="muted">Börsenuhr, Ausbrüche der letzten Sitzung und auffällige Tagescharts deiner Aktien. Eine Liste von Treffern ist keine Kaufliste.</p>
+      </div>
+      <section class="panel clock" aria-labelledby="clk-h">
+        <h2 id="clk-h">Börsenuhr New York</h2>
+        <div class="state" id="clkState"></div>
+        <div class="times" id="clkTimes"></div>
+        <div id="clkNote"></div>
+      </section>
+      <section class="panel" aria-labelledby="orb-h">
+        <header>
+          <h2 id="orb-h">Ausbrüche aus der Morgen-Spanne</h2>
+          <p class="muted small" id="orb-sub"></p>
+        </header>
+        <div class="filters" id="orbScope"></div>
+        <ul class="rows" id="orbList"></ul>
+      </section>
+      <section class="panel" aria-labelledby="set-h2">
+        <header>
+          <h2 id="set-h2">Auffällige Tagescharts</h2>
+          <p class="muted small" id="setup-sub"></p>
+        </header>
+        <ul class="rows" id="setupList"></ul>
+        <details><summary>Was bedeuten die Muster?</summary>
+          <dl class="gloss" id="setupGloss" style="margin-top:8px"></dl>
+        </details>
+      </section>
+    </section>
+
+    <!-- ORDER-ZETTEL -->
+    <section class="view" id="v-order" aria-labelledby="h-order" hidden>
+      <div class="view-head">
+        <h1 id="h-order">Order-Zettel</h1>
+        <p class="muted">Rechnet aus Morgen-Spanne, deinem Risiko und deinen Regeln eine fertige Order aus und prüft sie. Die App schickt nichts an einen Broker. Du gibst die Order selbst ein.</p>
+      </div>
+      <div class="callout">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>
+        <p>Die Rückrechnung zeigt: Diese Regel hat bisher im Schnitt Geld verloren. Der Zettel hilft dir, Risiko und Regeln einzuhalten. Er macht keinen Trade zu einem guten Trade.</p>
+      </div>
+      <div class="ticket-grid">
+        <section class="panel form" aria-labelledby="tin-h">
+          <h2 id="tin-h">Eingaben</h2>
+          <label class="f">Aktie<select id="tSym"></select></label>
+          <p class="help" id="tSrc"></p>
+          <div class="row2">
+            <label class="f">Hoch der ersten 15 Min. ($)<input type="number" step="0.01" id="tHi" inputmode="decimal"></label>
+            <label class="f">Tief der ersten 15 Min. ($)<input type="number" step="0.01" id="tLo" inputmode="decimal"></label>
+          </div>
+          <fieldset>
+            <legend>Verlust-Ausstieg</legend>
+            <div class="seg">
+              <label><input type="radio" name="tStop" value="or-mid" checked>Eng (Mitte)</label>
+              <label><input type="radio" name="tStop" value="or-low">Weit (Tief)</label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Gewinnziel</legend>
+            <div class="seg wrap5">
+              <label><input type="radio" name="tK" value="1" checked>1×</label>
+              <label><input type="radio" name="tK" value="1.5">1,5×</label>
+              <label><input type="radio" name="tK" value="2">2×</label>
+              <label><input type="radio" name="tK" value="2.5">2,5×</label>
+              <label><input type="radio" name="tK" value="3">3×</label>
+            </div>
+          </fieldset>
+          <div class="row2">
+            <label class="f">Wechselkurs: $ je 1 €<input type="number" step="0.0001" min="0.5" id="tFx" value="1.10" inputmode="decimal"><small>Bitte aktuell eintragen.</small></label>
+            <label class="f">Heute schon gehandelt<input type="number" step="1" min="0" id="tTrades" value="0" inputmode="numeric"><small>Anzahl Einstiege heute</small></label>
+            <label class="f">Heute schon riskiert (€)<input type="number" step="1" min="0" id="tRiskUsed" value="0" inputmode="decimal"><small>Summe der möglichen Verluste</small></label>
+          </div>
+          <details>
+            <summary>Meine Regeln</summary>
+            <div class="row2" style="margin-top:8px" id="rules"></div>
+            <p class="help" style="margin-top:8px">Die Regeln stammen aus den Prüfungen des Risk-Managers von day-trader-skill. Sie bleiben auf diesem Gerät gespeichert.</p>
+          </details>
+        </section>
+        <section class="panel form" aria-labelledby="tout-h" aria-live="polite">
+          <h2 id="tout-h">Ergebnis</h2>
+          <div class="verdict-mini" id="tVerdict"></div>
+          <div class="levels" id="tLevels"></div>
+          <h3>Prüfungen</h3>
+          <ul class="checks" id="tChecks"></ul>
+          <h3>Zettel für deinen Broker</h3>
+          <pre class="slip" id="tSlip"></pre>
+          <button class="btn" id="tCopy" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 011-1h10"/></svg>
+            Zettel kopieren
+          </button>
+        </section>
+      </div>
+    </section>
+
+    <!-- BACKTEST -->
+    <section class="view" id="v-backtest" aria-labelledby="v-title" hidden>
+      <div class="layout" style="margin-top:0">
+        <section class="verdict" aria-live="polite">
+          <h1 id="v-title">Hätte die Strategie Geld verdient?</h1>
+          <span class="pill" id="v-pill"></span>
+          <p class="lead" id="v-lead"></p>
+          <div class="chips" id="v-chips"></div>
+        </section>
+        <section class="kpis" aria-label="Kennzahlen" id="kpis"></section>
+        <aside class="settings panel" aria-labelledby="set-h">
+          <header>
+            <h2 id="set-h">Einstellungen</h2>
+            <p class="help">Gilt für deine Aktien. Alles wird sofort neu berechnet.</p>
+          </header>
+          <fieldset>
+            <legend>Wo steigst du bei Verlust aus?</legend>
+            <div class="seg">
+              <label><input type="radio" name="stop" value="or-mid" checked>Eng</label>
+              <label><input type="radio" name="stop" value="or-low">Weit</label>
+            </div>
+            <p class="help" id="stop-help"></p>
+          </fieldset>
+          <fieldset>
+            <legend>Wann nimmst du Gewinn mit?</legend>
+            <div class="seg wrap5">
+              <label><input type="radio" name="k" value="1" checked>1×</label>
+              <label><input type="radio" name="k" value="1.5">1,5×</label>
+              <label><input type="radio" name="k" value="2">2×</label>
+              <label><input type="radio" name="k" value="2.5">2,5×</label>
+              <label><input type="radio" name="k" value="3">3×</label>
+            </div>
+            <p class="help">Vielfaches des möglichen Verlusts. „2×“ heißt: Du willst doppelt so viel gewinnen, wie du riskierst.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Handelskosten</legend>
+            <div class="seg">
+              <label><input type="radio" name="cost" value="none">Keine</label>
+              <label><input type="radio" name="cost" value="low">Niedrig</label>
+              <label><input type="radio" name="cost" value="real" checked>Realis&shy;tisch</label>
+              <label><input type="radio" name="cost" value="high">Hoch</label>
+            </div>
+            <p class="help" id="cost-help"></p>
+          </fieldset>
+          <fieldset>
+            <legend><label for="stake">Dein Risiko pro Trade</label></legend>
+            <div class="stake"><input id="stake" type="number" inputmode="decimal" min="1" max="100000" step="1" value="10"><span aria-hidden="true">€</span></div>
+            <p class="help">So viel verlierst du, wenn der Verlust-Ausstieg greift. Alle Euro-Beträge rechnen damit.</p>
+          </fieldset>
+          <button class="btn reset" id="resetBtn" type="button">Auf Standard zurücksetzen</button>
+        </aside>
+        <section class="panel" aria-labelledby="eq-h">
+          <header>
+            <h2 id="eq-h">So hätte sich dein Konto entwickelt</h2>
+            <p class="muted small">Summe aller Trades deiner Aktien, in Euro. Zum Vergleich: dieselben Tage, aber zu einem zufälligen Zeitpunkt gekauft.</p>
+          </header>
+          <div class="legend" aria-hidden="true"><span><i style="background:var(--series-1)"></i>Strategie</span><span><i class="dash"></i>Zufälliger Kaufzeitpunkt</span></div>
+          <div class="chart" id="eqChart" tabindex="0" role="img" aria-describedby="eq-desc"></div>
+          <p class="small muted" id="eq-desc"></p>
+          <details><summary>Als Tabelle anzeigen</summary><div class="tablewrap" id="eqTable"></div></details>
+        </section>
+        <div class="two">
+          <section class="panel" aria-labelledby="out-h">
+            <header><h2 id="out-h">Wie die Trades endeten</h2><p class="muted small">Jeder Trade endet auf eine von drei Arten.</p></header>
+            <div class="chart" id="outChart" role="img" aria-describedby="out-desc"></div>
+            <p class="small muted" id="out-desc"></p>
+          </section>
+          <section class="panel" aria-labelledby="ci-h">
+            <header><h2 id="ci-h">Wie sicher ist das Ergebnis?</h2><p class="muted small">Durchschnitt pro Trade, mit Spanne der plausiblen Werte (95 %).</p></header>
+            <div class="chart" id="ciChart" role="img" aria-describedby="ci-desc"></div>
+            <p class="small" id="ci-desc"></p>
+          </section>
+        </div>
+        <section class="panel" aria-labelledby="tk-h">
+          <header><h2 id="tk-h">Ergebnis je Aktie</h2><p class="muted small">Durchschnitt pro Trade in Euro. Tippe auf eine Zeile für das Profil.</p></header>
+          <div class="legend" aria-hidden="true"><span><i class="box" style="background:var(--pos)"></i>Gewinn</span><span><i class="box" style="background:var(--neg)"></i>Verlust</span></div>
+          <div class="chart" id="tkChart"></div>
+          <p class="small muted" id="tk-desc"></p>
+          <details><summary>Als Tabelle anzeigen</summary><div class="tablewrap" id="tkTable"></div></details>
+        </section>
+        <section class="panel" aria-labelledby="how-h">
+          <header><h2 id="how-h">So funktioniert die Strategie</h2></header>
+          <ol class="steps">
+            <li><p><b>Spanne messen.</b> In den ersten 15 Minuten nach Börsenstart (9:30 Uhr New York) merkt sich die App den höchsten und tiefsten Kurs.</p></li>
+            <li><p><b>Ausbruch abwarten.</b> Schließt eine 5-Minuten-Kerze über dem Höchstkurs, gilt das als Kaufsignal. Gekauft wird zum nächsten Kurs danach.</p></li>
+            <li><p><b>Ausstiege festlegen.</b> Ein Verlust-Ausstieg (Stop) unter der Spanne und ein Gewinnziel darüber. Was zuerst erreicht wird, beendet den Trade.</p></li>
+            <li><p><b>Abends glattstellen.</b> Ist bis 15:55 Uhr New York keins von beiden erreicht, wird verkauft.</p></li>
+          </ol>
+        </section>
+        <section class="panel" aria-labelledby="gl-h">
+          <header><h2 id="gl-h">Begriffe kurz erklärt</h2></header>
+          <dl class="gloss">
+            <div><dt>Trefferquote</dt><dd>Anteil der Trades mit Gewinn. Eine hohe Quote allein sagt wenig, wenn die Verluste größer sind als die Gewinne.</dd></div>
+            <div><dt>Handelskosten</dt><dd>Differenz zwischen Kauf- und Verkaufskurs (Spread) plus der Preisnachteil bei schneller Ausführung (Slippage).</dd></div>
+            <div><dt>Zufälliger Kaufzeitpunkt</dt><dd>Gleiche Aktie, gleicher Tag, gleiche Ausstiege, aber ohne Signal gekauft. Ist die Strategie nicht besser, bringt das Signal nichts.</dd></div>
+            <div><dt>Jüngste Tage</dt><dd>Die letzten 40 % der Handelstage einzeln betrachtet.</dd></div>
+            <div><dt>Spanne der plausiblen Werte</dt><dd>Die Handelstage wurden 1.500-mal neu gemischt. In 95 % der Fälle lag der Durchschnitt in dieser Spanne. Je weniger Aktien, desto breiter.</dd></div>
+            <div><dt>Warum keine „Time Machine“?</dt><dd>day-trader-skill würfelt 10.000 Tagesverläufe aus einzelnen Kerzen zusammen. Das weiß nicht, dass gerade ein Ausbruch war. Diese Rückrechnung prüft stattdessen die echten Signale mit Kosten und vergleicht mit zufälligem Einstieg.</dd></div>
+          </dl>
+        </section>
+      </div>
+    </section>
+
+    <!-- NEWS -->
+    <section class="view" id="v-news" aria-labelledby="h-news" hidden>
+      <div class="view-head">
+        <h1 id="h-news">News zu deinen Aktien</h1>
+        <p class="muted" id="news-sub"></p>
+      </div>
+      <section class="panel">
+        <div class="filters" id="newsFilter" aria-label="Nach Thema filtern"></div>
+        <ul class="news" id="newsList" style="margin-top:12px"></ul>
+      </section>
+    </section>
+
+    <!-- KONGRESS -->
+    <section class="view" id="v-kongress" aria-labelledby="h-kongress" hidden>
+      <div class="view-head">
+        <h1 id="h-kongress">Aktiengeschäfte im US-Kongress</h1>
+        <p class="muted">Abgeordnete des Repräsentantenhauses müssen ihre Wertpapiergeschäfte melden. Die Meldung kommt bis zu 45 Tage nach dem Geschäft. Das sind öffentliche Daten, keine Insider-Informationen. Wer heute nachkauft, kauft Wochen später.</p>
+      </div>
+      <div id="congressNote"></div>
+      <section class="panel">
+        <div class="form" style="gap:12px">
+          <label class="f" for="cq">Nach Abgeordneten oder Aktie suchen<input type="search" id="cq" placeholder="z. B. Pelosi, NVDA"></label>
+          <div class="filters" id="cScope"></div>
+        </div>
+        <ul class="rows" id="cList" style="margin-top:12px"></ul>
+      </section>
+    </section>
+
+    <footer class="notice" style="margin-top:32px">
+      <p><b>Keine Anlageberatung.</b> Rückrechnung und Werkzeuge zeigen, was passiert wäre oder was eine Regel ausrechnet, nicht was passieren wird. Die meisten Daytrader verlieren Geld.</p>
+      <p id="meta"></p>
+      <p>Funktionen nach <a href="https://github.com/Jakeschincariol/day-trader-skill" target="_blank" rel="noopener noreferrer">day-trader-skill</a> von Jake Schincariol (MIT-Lizenz).</p>
+    </footer>
+  </main>
+</div>
+
+<dialog id="pickDlg" aria-labelledby="pick-h">
+  <div class="dhead">
+    <h2 id="pick-h">Aktien auswählen</h2>
+    <button class="btn icon" type="button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="dbody">
+    <div class="sect">
+      <label for="q" class="help">Suche nach Name, Kürzel oder Branche</label>
+      <input type="search" id="q" placeholder="z. B. Apple, NVDA, Banken" autocomplete="off">
+      <div class="presets" id="presets" aria-label="Schnellauswahl"></div>
+    </div>
+    <ul class="plist" id="plist"></ul>
+    <p class="help" id="plistEmpty" hidden>Keine Aktie passt zur Suche. Verfügbar sind nur die vorberechneten großen US-Aktien und Index-Fonds.</p>
+  </div>
+  <div class="dfoot">
+    <span id="pickMsg" class="help" aria-live="polite"></span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" type="button" id="pickClear">Alle abwählen</button>
+      <button class="btn primary" type="button" id="pickDone">Fertig</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="profDlg" aria-labelledby="prof-h">
+  <div class="dhead">
+    <h2 id="prof-h">Profil</h2>
+    <button class="btn" type="button" id="profToggle"></button>
+    <button class="btn icon" type="button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="dbody" id="profBody"></div>
+</dialog>
+
+<dialog id="iosDlg" aria-labelledby="ios-h">
+  <div class="dhead"><h2 id="ios-h">Auf dem iPhone installieren</h2></div>
+  <div class="dbody">
+    <ol class="steps">
+      <li><p>Tippe unten in Safari auf <b>Teilen</b> (Quadrat mit Pfeil nach oben).</p></li>
+      <li><p>Wähle <b>Zum Home-Bildschirm</b>.</p></li>
+      <li><p>Tippe auf <b>Hinzufügen</b>. Die App startet dann wie jede andere App und funktioniert auch offline.</p></li>
+    </ol>
+  </div>
+  <div class="dfoot"><span></span><button class="btn primary" type="button" data-close>Verstanden</button></div>
+</dialog>
+
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span><button class="btn" id="toastBtn" type="button" hidden></button></div>
+
+<script src="data.js"></script>
+<script src="profiles.js"></script>
+<script src="snapshot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
