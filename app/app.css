@@ -312,3 +312,10 @@ nav.top-tabs .wrap { padding-block: 0; }
   .mystocks .picked { order: 3; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
   .mystocks .tk { flex: none; }
 }
+.markets { display: grid; gap: 16px; }
+@media (min-width: 900px) { .markets { grid-template-columns: 1fr 1fr; } }
+.market { display: grid; gap: 10px; align-content: start; }
+.market .state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.market .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.tag.mk { background: transparent; border: 1px solid var(--line); }
+.more { margin-top: 8px; }

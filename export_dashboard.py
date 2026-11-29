@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 
 import backtest as bt
 import snapshot as snap
+import universe as uni
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STOPS = ("or-mid", "or-low")
@@ -36,15 +37,6 @@ COSTS = (("none", 0.0), ("low", 0.5), ("real", 1.0), ("high", 2.0))
 BASE = dict(spread=3.0, slip=2.0, stop_slip=5.0)
 OUTCODE = {"target": "t", "stop": "s", "stop-gap": "s", "flat": "f"}
 
-UNIVERSE = (
-    "AAPL MSFT NVDA AMZN META GOOGL TSLA AMD AVGO NFLX ORCL CRM ADBE INTC MU QCOM PLTR COIN CSCO IBM TXN SHOP UBER "
-    "JPM BAC WFC GS MS V MA AXP C "
-    "LLY UNH JNJ PFE MRK ABBV TMO "
-    "WMT COST HD MCD NKE SBUX KO PEP PG DIS "
-    "XOM CVX CAT BA GE HON UPS DE "
-    "SPY QQQ"
-).split()
-DEFAULT_PICK = "AAPL MSFT NVDA AMZN META GOOGL TSLA AMD JPM XOM".split()
 UA = {"User-Agent": "Mozilla/5.0"}
 
 
@@ -63,39 +55,41 @@ def get_json(url, headers=UA, cache=None, pause=0.35):
     return json.loads(raw)
 
 
-def cfg():
-    hm = lambda s: bt.bar_index(*map(int, s.split(":")))
-    return types.SimpleNamespace(or_bars=3, first_bar=hm("09:45"), last_bar=hm("15:30"),
-                                 flat_bar=hm("15:55"), min_risk_pct=0.15, baseline_draws=20)
+def cfg(mk):
+    return types.SimpleNamespace(or_bars=3, first_bar=mk.idx(mk.first), last_bar=mk.idx(mk.last),
+                                 flat_bar=mk.idx(mk.flat), min_risk_pct=0.15, baseline_draws=20)
 
 
 # ------------------------------------------------------------------ Trades
 
-def build_trades(universe, days, tickers):
-    c = cfg()
+def build_trades(universe, days):
+    """Trades je Aktie und Einstellung: d (Tag-Index), o (Ausgang), r/b je Kostenstufe in tausendstel R."""
     dix = {d: i for i, d in enumerate(days)}
-    tix = {s: i for i, s in enumerate(tickers)}
-    combos = {}
-    for stp in STOPS:
-        for k in TARGETS:
-            runs = []
-            for _, m in COSTS:
-                costs = bt.Costs(BASE["spread"] * m, BASE["slip"] * m, BASE["stop_slip"] * m, 0.0)
-                t, _ = bt.backtest(universe, stp, k, costs, c, random.Random(7))
-                runs.append(t)
-            ref = runs[0]
-            for r in runs[1:]:
-                assert len(r) == len(ref) and all(a["day"] == b["day"] and a["sym"] == b["sym"] for a, b in zip(r, ref))
-            cr = lambda v: None if v is None else int(round(v * 1000))
-            combos["%s|%g" % (stp, k)] = {
-                "d": [dix[x["day"]] for x in ref],
-                "s": [tix[x["sym"]] for x in ref],
-                "o": "".join(OUTCODE[x["outcome"]] for x in ref),
-                "r": [[cr(x["r"]) for x in run] for run in runs],
-                "b": [[cr(x["b"]) for x in run] for run in runs],
-            }
-            print("%-7s %.1fR  %d Trades" % (stp, k, len(ref)))
-    return combos
+    per = {s: {} for s in universe}
+    cr = lambda v: None if v is None else int(round(v * 1000))
+    for mk in (bt.US, bt.EU):
+        sub = {s: v for s, v in universe.items() if bt.market_of(s) is mk}
+        if not sub:
+            continue
+        c = cfg(mk)
+        for stp in STOPS:
+            for k in TARGETS:
+                runs = []
+                for _, m in COSTS:
+                    costs = bt.Costs(BASE["spread"] * m, BASE["slip"] * m, BASE["stop_slip"] * m, 0.0)
+                    t, _ = bt.backtest(sub, stp, k, costs, c, random.Random(7))
+                    runs.append(t)
+                ref = runs[0]
+                for r in runs[1:]:
+                    assert len(r) == len(ref) and all(x["day"] == y["day"] and x["sym"] == y["sym"] for x, y in zip(r, ref))
+                key = "%s|%g" % (stp, k)
+                for sym in sub:
+                    idx = [i for i, x in enumerate(ref) if x["sym"] == sym]
+                    per[sym][key] = {"d": [dix[ref[i]["day"]] for i in idx], "o": "".join(OUTCODE[ref[i]["outcome"]] for i in idx),
+                                     "r": [[cr(run[i]["r"]) for i in idx] for run in runs],
+                                     "b": [[cr(run[i]["b"]) for i in idx] for run in runs]}
+                print("%s %-7s %.1fR  %d Trades" % (mk.key, stp, k, len(ref)))
+    return per
 
 
 # ------------------------------------------------------------------ Profile
@@ -104,9 +98,9 @@ def sma(a, n):
     return sum(a[-n:]) / n if len(a) >= n else None
 
 
-def intraday_stats(sessions):
+def intraday_stats(sessions, mk):
     """Typische Spanne, Stop-Abstaende und Signalhaeufigkeit aus den 5-Minuten-Kerzen."""
-    c = cfg()
+    c = cfg(mk)
     widths, smid, slow, sig_bars, n_sig = [], [], [], [], 0
     for d, bars in sessions.items():
         sig, hi, lo = bt.orb_signal(bars, c.or_bars, c.first_bar, c.last_bar)
@@ -123,12 +117,12 @@ def intraday_stats(sessions):
     return {
         "orWidthPct": med(widths), "stopMidPct": med(smid), "stopLowPct": med(slow),
         "signalRate": round(n_sig / len(sessions), 3) if sessions else None,
-        "signalTime": None if sb is None else "%02d:%02d" % divmod(570 + int(round(sb)) * 5 + 5, 60),
+        "signalTime": None if sb is None else "%02d:%02d" % divmod(mk.open + int(round(sb)) * 5 + 5, 60),
         "sessions": len(sessions),
     }
 
 
-def daily_profile(sym, cache):
+def daily_profile(sym, cache, mk):
     d = get_json("https://query2.finance.yahoo.com/v8/finance/chart/%s?range=1y&interval=1d" % sym,
                  cache=os.path.join(cache, "daily", sym + ".json.gz"))
     r = d["chart"]["result"][0]
@@ -136,13 +130,14 @@ def daily_profile(sym, cache):
     rows = [(ts, o, h, l, c, v) for ts, o, h, l, c, v in zip(r["timestamp"], q["open"], q["high"], q["low"], q["close"], q["volume"])
             if None not in (o, h, l, c)]
     closes = [x[4] for x in rows]
-    now_ny = datetime.now(snap.NY)
+    now_ny = datetime.now(mk.tz)
     done = rows
-    last_day = datetime.fromtimestamp(rows[-1][0], snap.NY).date()
-    if last_day == now_ny.date() and (now_ny.hour, now_ny.minute) < (16, 0):
+    last_day = datetime.fromtimestamp(rows[-1][0], mk.tz).date()
+    close_min = mk.open + mk.bars * 5
+    if last_day == now_ny.date() and now_ny.hour * 60 + now_ny.minute < close_min:
         done = rows[:-1]          # heutige Tageskerze ist noch nicht fertig (Regel aus trader-scanner)
-    scan = snap.scan_daily([x[4] for x in done], [x[5] for x in done])
-    scan["asOf"] = datetime.fromtimestamp(done[-1][0], snap.NY).date().isoformat()
+    scan = snap.scan_daily([x[4] for x in done], [x[5] for x in done], min_volume=1_000_000 if mk is bt.US else 100_000)
+    scan["asOf"] = datetime.fromtimestamp(done[-1][0], mk.tz).date().isoformat()
     trs = [max(rows[i][2], rows[i - 1][4]) - min(rows[i][3], rows[i - 1][4]) for i in range(1, len(rows))]
     rets = [closes[i] / closes[i - 1] - 1 for i in range(1, len(closes))]
     last, prev = closes[-1], closes[-2]
@@ -258,7 +253,7 @@ class Sec:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--tickers", nargs="*", default=UNIVERSE)
+    ap.add_argument("--tickers", nargs="*")
     ap.add_argument("--sec-dir")
     ap.add_argument("--house-dir", help="offline: Ordner mit <JAHR>FD.zip und ptr-<DocID>.txt")
     ap.add_argument("--no-house", action="store_true")
@@ -266,53 +261,70 @@ def main():
     cache = os.path.join(HERE, "cache")
     if a.refresh and os.path.isdir(cache):
         shutil.rmtree(cache)
+    all_syms, group_of = uni.universe()
+    wanted = a.tickers or all_syms
 
-    universe, failed = {}, []
-    for s in a.tickers:
+    universe, raw5m, failed = {}, {}, []
+    for s in wanted:
+        mk = bt.market_of(s)
         try:
-            d = bt.sessions_from_yahoo(bt.load_yahoo(s, None, cache))
-            if d:
+            raw5m[s] = bt.load_yahoo(s, None, cache)
+            d = bt.sessions_from_yahoo(raw5m[s], mk)
+            if len(d) >= 20:
                 universe[s] = d
+            else:
+                failed.append(s); print("zu wenige volle Sitzungen:", s, len(d))
         except Exception as e:  # noqa: BLE001
             failed.append(s)
             print("uebersprungen (5m):", s, e)
-    tickers = [s for s in a.tickers if s in universe]
+    tickers = [s for s in wanted if s in universe]
     days = sorted({d for v in universe.values() for d in v})
     _, _, _, cut = bt.split_days(universe, 0.6)
-
-    combos = build_trades(universe, days, tickers)
+    trades = build_trades(universe, days)
 
     sec = Sec(os.environ.get("SEC_USER_AGENT"), a.sec_dir, cache)
-    profiles, sec_note = {}, None if sec.ok else "Für Quartalszahlen fehlt die SEC-Kontaktangabe (SEC_USER_AGENT)."
+    sec_note = None if sec.ok else "Für Quartalszahlen fehlt die SEC-Kontaktangabe (SEC_USER_AGENT)."
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.strftime("%Y-%m-%dT%H:%MZ")
+    out_dir = os.path.join(HERE, "app", "data")
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir)
+    os.makedirs(out_dir)
+    meta = {}
     for s in tickers:
-        p = {"symbol": s}
+        mk = bt.market_of(s)
+        p = {}
         try:
             p.update(search_profile(s, cache))
         except Exception as e:  # noqa: BLE001
             p.update({"name": s, "news": []}); print("News fehlen:", s, e)
         try:
-            p.update(daily_profile(s, cache))
+            p.update(daily_profile(s, cache, mk))
         except Exception as e:  # noqa: BLE001
             print("Tageskurse fehlen:", s, e)
-        p["intraday"] = intraday_stats(universe[s])
+        p["intraday"] = intraday_stats(universe[s], mk)
         try:
-            p["orb"] = snap.orb_status(bt.load_yahoo(s, None, cache), datetime.now(snap.NY))
+            p["orb"] = snap.orb_status(raw5m[s], now_dt, mk)
         except Exception as e:  # noqa: BLE001
             p["orb"] = None; print("ORB-Status fehlt:", s, e)
         p["reports"] = None
-        if sec.ok and p.get("type") != "ETF":
+        if sec.ok and mk is bt.US and p.get("type") != "ETF":
             try:
                 p["reports"] = sec.report(s)
             except Exception as e:  # noqa: BLE001
                 print("SEC fehlt:", s, e)
                 sec_note = "SEC-Daten konnten nicht für alle Aktien geladen werden."
-        profiles[s] = p
+        light = ("name", "sector", "industry", "type", "currency", "exchange", "last", "lastDate", "chgPct", "ret1m", "scan", "orb")
+        meta[s] = {k: p.get(k) for k in light}
+        meta[s].update(market=mk.key, group=group_of.get(s, ""))
+        heavy = {k: v for k, v in p.items() if k not in light or k in ("name", "currency")}
+        with open(os.path.join(out_dir, s + ".json"), "w") as f:
+            json.dump({"trades": trades[s], "profile": heavy}, f, separators=(",", ":"), ensure_ascii=False)
 
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
-    data = {"generated": now, "from": days[0], "to": days[-1], "oosFrom": cut, "days": days,
-            "tickers": tickers, "defaultPick": [s for s in DEFAULT_PICK if s in universe][:20],
-            "costBps": BASE, "stops": STOPS, "targets": TARGETS, "costLevels": [c for c, _ in COSTS],
-            "combos": combos}
+    index = {"generated": now, "from": days[0], "to": days[-1], "oosFrom": cut, "days": days,
+             "tickers": tickers, "defaultPick": [s for s in uni.DEFAULT_PICK if s in universe][:20],
+             "costBps": BASE, "stops": STOPS, "targets": TARGETS, "costLevels": [c for c, _ in COSTS],
+             "secNote": sec_note, "meta": meta, "skipped": failed}
     congress = {"filings": [], "note": "Kongress-Meldungen wurden bei diesem Abruf nicht geladen."}
     if not a.no_house:
         y = datetime.now(snap.NY).year
@@ -322,18 +334,17 @@ def main():
             congress["note"] = "Beispieldaten aus dem day-trader-skill-Repo, nicht aktuell. Aktuelle Meldungen kommen mit dem nächsten Online-Abruf."
         if not congress["filings"]:
             congress["note"] = "Der House Clerk war beim Abruf nicht erreichbar."
-    snapshot = {"generated": now, "calendar": {"holidays": snap.NYSE_HOLIDAYS, "early": snap.NYSE_EARLY_CLOSE},
-                "congress": congress}
-    os.makedirs(os.path.join(HERE, "app"), exist_ok=True)
-    for name, var, obj in (("data.js", "ORB_DATA", data),
-                           ("profiles.js", "ORB_PROFILES", {"generated": now, "secNote": sec_note, "profiles": profiles}),
-                           ("snapshot.js", "ORB_SNAP", snapshot)):
+    snapshot = {"generated": now, "calendar": {"holidays": snap.NYSE_HOLIDAYS, "early": snap.NYSE_EARLY_CLOSE,
+                                               "xetra": snap.XETRA_HOLIDAYS}, "congress": congress}
+    for name, var, obj in (("universe.js", "ORB_UNI", index), ("snapshot.js", "ORB_SNAP", snapshot)):
         out = os.path.join(HERE, "app", name)
         with open(out, "w") as f:
             f.write("window.%s=%s;\n" % (var, json.dumps(obj, separators=(",", ":"), ensure_ascii=False)))
         print("geschrieben:", out, os.path.getsize(out) // 1024, "KB")
+    size = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
+    print("je Aktie:", len(tickers), "Dateien,", size // 1024, "KB")
     if failed:
-        print("ohne Daten:", " ".join(failed))
+        print("ohne Daten (%d):" % len(failed), " ".join(failed))
 
 
 if __name__ == "__main__":

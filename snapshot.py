@@ -33,6 +33,14 @@ NYSE_HOLIDAYS = {
     "2027-06-18": "Juneteenth (nachgeholt)", "2027-07-05": "Unabhängigkeitstag (nachgeholt)",
     "2027-09-06": "Labor Day", "2027-11-25": "Thanksgiving", "2027-12-24": "Weihnachten (nachgeholt)",
 }
+# Xetra-Handelstage ohne Handel. Aus dem Regelkalender der Deutschen Boerse (Neujahr, Karfreitag, Ostermontag,
+# 1. Mai, 24.-26. und 31. Dezember); nicht aus einer Datei uebernommen, bitte mit xetra.com abgleichen.
+XETRA_HOLIDAYS = {
+    "2026-01-01": "Neujahr", "2026-04-03": "Karfreitag", "2026-04-06": "Ostermontag", "2026-05-01": "Tag der Arbeit",
+    "2026-12-24": "Heiligabend", "2026-12-25": "1. Weihnachtstag", "2026-12-31": "Silvester",
+    "2027-01-01": "Neujahr", "2027-03-26": "Karfreitag", "2027-03-29": "Ostermontag", "2027-12-24": "Heiligabend",
+    "2027-12-31": "Silvester",
+}
 NYSE_EARLY_CLOSE = {"2026-11-27": "Tag nach Thanksgiving", "2026-12-24": "Heiligabend", "2027-11-26": "Tag nach Thanksgiving"}
 
 
@@ -77,35 +85,34 @@ def scan_daily(closes, volumes, min_price=5.0, min_volume=1_000_000):
 
 # ------------------------------------------------------------------ Opening Range der juengsten Sitzung
 
-def orb_status(data, now_ny, or_bars=3, first="09:45", last="15:30"):
-    """Status der Opening-Range-Regel fuer die juengste Sitzung in einem Yahoo-5m-Chart.
-    Zaehlt nur abgeschlossene 5-Minuten-Kerzen (Start + 5 Min. <= jetzt)."""
+def orb_status(data, now, mk, or_bars=3):
+    """Status der Opening-Range-Regel fuer die juengste Sitzung eines Yahoo-5m-Charts.
+    mk: backtest.Market (Zeitzone, Eroeffnung, Einstiegsfenster). Nur abgeschlossene Kerzen zaehlen."""
     res = data["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
+    now = now.astimezone(mk.tz)
     by_day = {}
     for i, ts in enumerate(res.get("timestamp") or []):
         o, h, l, cl = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
         if None in (o, h, l, cl):
             continue
-        t = datetime.fromtimestamp(ts, NY)
+        t = datetime.fromtimestamp(ts, mk.tz)
         if t.second or t.minute % 5:
             continue
-        j = (t.hour * 60 + t.minute - 570) // 5
-        if j < 0 or j >= 78 or t + timedelta(minutes=5) > now_ny:
+        j = (t.hour * 60 + t.minute - mk.open) // 5
+        if j < 0 or j >= mk.bars or t + timedelta(minutes=5) > now:
             continue
-        by_day.setdefault(t.date(), {})[j] = (round(o, 4), round(h, 4), round(l, 4), round(cl, 4))
+        by_day.setdefault(t.date(), {})[j] = (o, h, l, cl)
     if not by_day:
         return None
     d = max(by_day)
     bars = by_day[d]
-    hm = lambda s: (int(s[:2]) * 60 + int(s[3:]) - 570) // 5
-    fb, lb = hm(first), hm(last)
-    if d.isoformat() in NYSE_EARLY_CLOSE:
+    fb, lb = mk.idx(mk.first), mk.idx(mk.last)
+    early = mk.key == "US" and d.isoformat() in NYSE_EARLY_CLOSE
+    if early:
         lb -= 36                  # Schluss um 13:00: Einstiegsfenster endet 3 Stunden frueher (wie trader-risk)
-        out_early = True
-    else:
-        out_early = False
-    out = {"date": d.isoformat(), "bars": len(bars), "earlyClose": out_early}
+    clock = lambda j: "%02d:%02d" % divmod(mk.open + j * 5 + 5, 60)
+    out = {"date": d.isoformat(), "bars": len(bars), "earlyClose": early}
     if any(j not in bars for j in range(or_bars)):
         out["status"] = "notyet" if len(bars) < or_bars else "gap"
         return out
@@ -114,14 +121,12 @@ def orb_status(data, now_ny, or_bars=3, first="09:45", last="15:30"):
     out.update(orHigh=round(hi, 2), orLow=round(lo, 2))
     last_j = max(bars)
     out["last"] = round(bars[last_j][3], 2)
-    out["lastTime"] = "%02d:%02d" % divmod(570 + last_j * 5 + 5, 60)
+    out["lastTime"] = clock(last_j)
     for j in range(max(or_bars, fb), min(lb, last_j) + 1):
         if j not in bars:
-            out["status"] = "gap"
-            return out
+            continue              # fehlende Kerze (Handelspause): ueberspringen
         if bars[j][3] > hi:
-            out.update(status="triggered", time="%02d:%02d" % divmod(570 + j * 5 + 5, 60),
-                       price=round(bars[j][3], 2), overPct=round((bars[j][3] / hi - 1) * 100, 2))
+            out.update(status="triggered", time=clock(j), price=round(bars[j][3], 2), overPct=round((bars[j][3] / hi - 1) * 100, 2))
             return out
     out["status"] = "expired" if last_j >= lb else ("waiting" if last_j >= fb - 1 else "notyet")
     out["distPct"] = round((hi / bars[last_j][3] - 1) * 100, 2)

@@ -1,6 +1,7 @@
-# Breakout-Check
+# Stefans Aktien-Dashboard
 
-Daytrading-Werkzeugkasten als installierbare Web-App (PWA). Er verbindet eine ehrliche
+Aktien-Dashboard als installierbare Web-App (PWA) für über 200 in Deutschland handelbare Aktien
+aus DAX, TecDAX, Euro Stoxx, Nasdaq-100 und Dow Jones. Es verbindet eine ehrliche
 Rückrechnung der Opening-Range-Breakout-Strategie (mit Kosten, Vergleich gegen zufälligen
 Einstieg, Bootstrap über Handelstage) mit den Funktionen von
 [day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill) (MIT):
@@ -9,7 +10,7 @@ Einstieg, Bootstrap über Handelstage) mit den Funktionen von
 | --- | --- | --- |
 | Heute | trader-scanner, trader-entry, trader-alerts | Börsenuhr mit NYSE-Feiertagen, Ausbrüche aus der Morgen-Spanne, Tageschart-Muster |
 | Order-Zettel | trader-exit, trader-budget, trader-risk, trader-broker | Stop, Ziel, Stückzahl, Risiko-Prüfungen, kopierbarer Zettel. Keine Orders. |
-| Backtest | ersetzt trader-timemachine | Rückrechnung mit Kosten für 1 bis 20 eigene Aktien |
+| Backtest | ersetzt trader-timemachine | Rückrechnung mit Kosten für 1 bis 20 eigene Aktien, US- und Xetra-Handelszeiten |
 | News | trader-news | Schlagzeilen zu deinen Aktien mit Themen-Filter |
 | Kongress | trader-pelosi | Wertpapier-Meldungen des US-Repräsentantenhauses |
 | Profil je Aktie | trader-analyst | Kursverlauf, Marktlage, Signale, Quartalszahlen (SEC) |
@@ -23,9 +24,10 @@ langsam: Kurse immer beim Broker prüfen. Keine Anlageberatung.
 | Datei | Zweck |
 | --- | --- |
 | `backtest.py` | Backtest auf der Kommandozeile (`python3 backtest.py --help`) |
-| `export_dashboard.py` | lädt alles und schreibt `app/data.js` (Trades), `app/profiles.js` (Profile, Scanner), `app/snapshot.js` (Kalender, Kongress) |
+| `universe.py` | die Aktienliste (Yahoo-Kürzel je Index, aus dem Gedächtnis zusammengestellt) |
+| `export_dashboard.py` | lädt alles und schreibt `app/universe.js` (Liste, Signale), `app/data/<KÜRZEL>.json` (Trades, Profil) und `app/snapshot.js` (Kalender, Kongress) |
 | `snapshot.py` | Scanner-Regeln, Morgen-Spanne, News-Themen, Kongress-Parser (nach day-trader-skill neu geschrieben) |
-| `app/` | die App: `index.html`, `app.css`, `app.js`, Daten-Dateien, `manifest.webmanifest`, `sw.js`, `icons/`, `screenshots/` |
+| `app/` | die App: `index.html`, `app.css`, `app.js`, Daten, `manifest.webmanifest`, `sw.js`, `icons/`, `screenshots/` |
 | `.github/workflows/pages.yml` | veröffentlicht `app/` auf GitHub Pages, rechnet werktags die Daten neu |
 
 Nur Python-Standardbibliothek (3.9+). Die App lädt nichts außer der Schrift von Google Fonts.
@@ -76,17 +78,25 @@ Auf GitHub: *Settings → Secrets and variables → Actions → Variables* eine 
 Kongress-Meldungen brauchen `pdftotext` (Paket `poppler-utils`). Ohne Netz zum House Clerk:
 `--house-dir` mit gespeicherten Dateien oder `--no-house`.
 
-Andere Aktien aufnehmen: Liste `UNIVERSE` in `export_dashboard.py` ändern. Die App kann nur
-vorberechnete Aktien anzeigen, weil Yahoo direkte Abrufe aus dem Browser nicht erlaubt.
+Andere Aktien aufnehmen: Liste in `universe.py` ändern (Yahoo-Kürzel, deutsche Werte mit `.DE`).
+Die App kann nur vorberechnete Aktien anzeigen, weil Yahoo direkte Abrufe aus dem Browser nicht erlaubt.
+Ein Lauf über alle Werte dauert etwa 10 Minuten.
 
-Danach `app/` neu hochladen. Installierte Apps holen sich `data.js` beim nächsten Start
+Ein Handelstag zählt für den Backtest, wenn die ersten 15 Minuten vollständig sind und höchstens
+10 % der 5-Minuten-Kerzen fehlen (Fenster ohne Umsatz werden mit dem letzten Kurs gefüllt).
+Sehr kleine Werte (z. B. einige TecDAX-Titel) fallen dadurch heraus; der Export nennt sie.
+
+Danach `app/` neu hochladen. Installierte Apps holen sich die neuen Daten beim nächsten Start
 und zeigen „Neue Daten verfügbar“. Wer `index.html` oder die Icons ändert, erhöht in `app/sw.js`
 die Konstante `VERSION`, damit alte Caches verworfen werden.
 
 ## Grenzen
 
 - Yahoo liefert 5-Minuten-Kurse nur für rund 60 Tage, also ein einziges Marktregime.
-- 59 handverlesene große US-Werte. Kleinere Aktien hätten höhere Kosten.
+- Rund 200 große Werte aus wenigen Indizes, nicht alle in Deutschland handelbaren Aktien (über 10.000).
+- Die Indexmitglieder stammen nicht aus einer offiziellen Liste und können veraltet sein.
+- Xetra-Feiertage sind aus dem Regelkalender übernommen; bei Abweichungen gilt xetra.com.
+- Quartalszahlen gibt es nur für US-Unternehmen (SEC).
 - Schlagzeilen und Profile sind ein Schnappschuss vom Zeitpunkt des Datenabrufs, nicht live.
 - Die Kostenannahmen (3 bps Spread, 2 bps Slippage, 5 bps extra beim Stop) sind Schätzungen.
 - Yahoos Kurs-Schnittstelle ist inoffiziell und kann sich ändern oder Abrufe drosseln.

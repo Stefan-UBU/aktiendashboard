@@ -1,12 +1,15 @@
-/* Breakout-Check Service Worker
-   App-Hülle: cache-first (versioniert). Daten (data.js, profiles.js, snapshot.js): network-first, damit neue Rückrechnungen sofort ankommen,
-   offline aus dem Cache. Google Fonts: stale-while-revalidate. */
-const VERSION = "v3";
+/* Service Worker für Stefans Aktien-Dashboard
+   App-Hülle: cache-first (versioniert).
+   Daten (universe.js, snapshot.js, data/<KÜRZEL>.json): network-first, offline aus dem Cache.
+   Aktien-Dateien landen erst im Cache, wenn sie einmal geöffnet wurden.
+   Google Fonts: stale-while-revalidate. */
+const VERSION = "v4";
 const SHELL = `breakout-shell-${VERSION}`;
+const DATA = "breakout-data";
 const RUNTIME = "breakout-runtime";
 const ASSETS = [
-  "./", "index.html", "app.css", "app.js", "data.js", "profiles.js", "snapshot.js", "manifest.webmanifest",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png",
+  "./", "index.html", "app.css", "app.js", "universe.js", "snapshot.js", "manifest.webmanifest",
+  "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (e) => {
@@ -21,6 +24,17 @@ self.addEventListener("activate", (e) => {
 });
 
 self.addEventListener("message", (e) => { if (e.data === "skipWaiting") self.skipWaiting(); });
+
+async function networkFirst(req, cacheName, key) {
+  const cache = await caches.open(cacheName);
+  try {
+    const r = await fetch(req, { cache: "no-store" });
+    if (r.ok) cache.put(key || req, r.clone());
+    return r;
+  } catch (_) {
+    return (await cache.match(key || req)) || (await caches.match(key || req)) || Response.error();
+  }
+}
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -38,24 +52,13 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.origin !== location.origin) return;
 
-  const dataFile = ["data.js", "profiles.js", "snapshot.js"].find((f) => url.pathname.endsWith("/" + f)) || null;
-  if (dataFile) {
-    e.respondWith((async () => {
-      try {
-        const r = await fetch(req, { cache: "no-store" });
-        if (r.ok) (await caches.open(SHELL)).put(dataFile, r.clone());
-        return r;
-      } catch (_) {
-        return (await caches.match(dataFile)) || Response.error();
-      }
-    })());
-    return;
-  }
+  const top = ["universe.js", "snapshot.js"].find((f) => url.pathname.endsWith("/" + f));
+  if (top) { e.respondWith(networkFirst(req, SHELL, top)); return; }
+  if (url.pathname.includes("/data/") && url.pathname.endsWith(".json")) { e.respondWith(networkFirst(req, DATA)); return; }
 
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).catch(async () => (await caches.match("index.html")) || Response.error()));
     return;
   }
-
   e.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
 });

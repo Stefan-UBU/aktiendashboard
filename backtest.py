@@ -42,7 +42,26 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
-BARS = 78                     # 9:30 .. 15:55, 5-Minuten-Kerzen
+BARS = 78                     # 9:30 .. 15:55, 5-Minuten-Kerzen (US)
+
+
+class Market:
+    """Handelszeit eines Marktes: Zeitzone, Eroeffnung in Minuten nach Mitternacht, Zahl der 5-Minuten-Kerzen."""
+    def __init__(self, key, tz, open_min, bars, first, last, flat):
+        self.key, self.tz, self.open, self.bars = key, ZoneInfo(tz), open_min, bars
+        self.first, self.last, self.flat = first, last, flat
+
+    def idx(self, hhmm):
+        hh, mm = map(int, hhmm.split(":"))
+        return (hh * 60 + mm - self.open) // 5
+
+
+US = Market("US", "America/New_York", 570, 78, "09:45", "15:30", "15:55")      # NYSE/Nasdaq 9:30-16:00
+EU = Market("EU", "Europe/Berlin", 540, 102, "09:15", "17:00", "17:25")       # Xetra/Euronext/Mailand/Madrid 9:00-17:30 MEZ
+
+
+def market_of(sym):
+    return EU if "." in sym and sym.rsplit(".", 1)[1] in ("DE", "F", "PA", "AS", "BR", "MI", "MC", "HE", "LS", "VI", "IR") else US
 DEFAULT_TICKERS = (
     "SPY QQQ AAPL MSFT NVDA AMZN META GOOGL TSLA AMD AVGO NFLX JPM BAC XOM "
     "CVX WMT COST LLY UNH V MA ORCL CRM ADBE INTC MU QCOM PLTR COIN"
@@ -81,7 +100,8 @@ def load_yahoo(sym, data_dir, cache_dir):
     return data
 
 
-def sessions_from_yahoo(data):
+def sessions_from_yahoo(data, mk=None):
+    mk = mk or US
     """{datum: [(o,h,l,c,v) * 78]} nur fuer vollstaendige regulaere Sitzungen."""
     res = data["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
@@ -90,14 +110,24 @@ def sessions_from_yahoo(data):
         o, h, l, c, v = q["open"][i], q["high"][i], q["low"][i], q["close"][i], q["volume"][i]
         if None in (o, h, l, c):
             continue
-        t = datetime.fromtimestamp(ts, NY)
-        j = bar_index(t.hour, t.minute)
-        if 0 <= j < BARS:
+        t = datetime.fromtimestamp(ts, mk.tz)
+        j = (t.hour * 60 + t.minute - mk.open) // 5
+        if 0 <= j < mk.bars and not t.minute % 5:
             days.setdefault(t.date().isoformat(), {})[j] = (o, h, l, c, v or 0)
     out = {}
     for d, bars in days.items():
-        if len(bars) == BARS:
-            out[d] = [bars[j] for j in range(BARS)]
+        # Ein Tag zaehlt, wenn die ersten 15 Minuten vollstaendig sind und hoechstens 10 % der Kerzen fehlen.
+        # Fehlende Kerzen (kein einziger Umsatz in 5 Minuten) werden mit dem letzten Schlusskurs gefuellt.
+        if len(bars) >= 0.9 * mk.bars and all(j in bars for j in range(3)):
+            seq, last = [], None
+            for j in range(mk.bars):
+                if j in bars:
+                    last = bars[j]
+                    seq.append(last)
+                else:
+                    c = last[3]
+                    seq.append((c, c, c, c, 0))
+            out[d] = seq
     # der juengste Tag kann noch laufen: nur behalten, wenn vollstaendig (oben geprueft)
     return out
 
@@ -123,7 +153,7 @@ class Costs:
 
 def run_trade(bars, fill_bar, entry_fill, stop, target, flat_bar, costs, gross=False):
     """Long-Trade ab Kerze fill_bar (Einstieg zu deren Eroeffnung). Rueckgabe: (exit_px, outcome)."""
-    for i in range(fill_bar, BARS):
+    for i in range(fill_bar, len(bars)):
         o, h, l, c, _ = bars[i]
         if i >= flat_bar:                                  # flat by 15:55 -> Eroeffnung dieser Kerze
             return (o if gross else costs.sell_market(o)), "flat"
