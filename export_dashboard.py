@@ -277,6 +277,13 @@ def main():
         except Exception as e:  # noqa: BLE001
             failed.append(s)
             print("uebersprungen (5m):", s, e)
+    # Veraltete Werte ausschliessen: letzte volle Sitzung mehr als 7 Tage vor der juengsten (z. B. Delisting)
+    newest = max(max(v) for v in universe.values())
+    for s in list(universe):
+        if (datetime.fromisoformat(newest) - datetime.fromisoformat(max(universe[s]))).days > 7:
+            print("veraltet, ausgeschlossen:", s, "letzte Sitzung", max(universe[s]))
+            failed.append(s)
+            del universe[s]
     tickers = [s for s in wanted if s in universe]
     days = sorted({d for v in universe.values() for d in v})
     _, _, _, cut = bt.split_days(universe, 0.6)
@@ -302,6 +309,9 @@ def main():
             p.update(daily_profile(s, cache, mk))
         except Exception as e:  # noqa: BLE001
             print("Tageskurse fehlen:", s, e)
+        m5 = raw5m[s]["chart"]["result"][0].get("meta", {})
+        p.setdefault("currency", m5.get("currency") or ("EUR" if mk is bt.EU else "USD"))
+        p.setdefault("exchange", m5.get("fullExchangeName") or m5.get("exchangeName"))
         p["intraday"] = intraday_stats(universe[s], mk)
         try:
             p["orb"] = snap.orb_status(raw5m[s], now_dt, mk)

@@ -319,3 +319,5 @@ nav.top-tabs .wrap { padding-block: 0; }
 .market .times { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .tag.mk { background: transparent; border: 1px solid var(--line); }
 .more { margin-top: 8px; }
+td .linkbtn { display: inline-flex; align-items: center; min-height: 32px; min-width: 32px; }
+button.tag { min-height: 28px; padding: 4px 10px; display: inline-flex; align-items: center; }
